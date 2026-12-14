@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>WardChain — Every second counts. Every payment should too.</title>
+<meta name="description" content="A triage game where every shift settles on Stellar. Treat patients fast, earn WARD badges on-chain, and see how instant settlement could keep clinic shelves stocked.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="logo">
+    <span class="pulse-badge" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M2 12h4l2.5-6 4 12L15 12h7" stroke="#06281d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+    WardChain
+  </div>
+  <p class="tagline">Every second counts. Every payment should too.</p>
+  <p class="sub">The waiting room is full, the medicine shelf is thin, and every patient needs the
+  right call — fast. Play a 90-second triage shift and settle your result on the Stellar testnet:
+  the same instant rails that could keep small clinics and pharmacies stocked everywhere.</p>
+</header>
+
+<main>
+  <section id="game-panel" class="glass">
+    <div id="hud">
+      <div class="hud-item"><span class="label">TIME</span><span class="value" id="hud-time">90</span></div>
+      <div class="hud-item"><span class="label">SCORE</span><span class="value" id="hud-score">0</span></div>
+      <div class="hud-item" id="hud-combo-wrap"><span class="label">COMBO</span><span class="value" id="hud-combo">×1</span></div>
+      <div class="hud-item"><span class="label">TREATED</span><span class="value" id="hud-treated">0</span></div>
+      <div class="hud-item"><span class="label">MEDICINE</span><span class="value" id="hud-meds">5</span></div>
+    </div>
+    <div id="shift-progress"><div id="shift-progress-fill"></div></div>
+
+    <div id="start-screen" class="screen">
+      <h2>Your shift starts now</h2>
+      <div class="howto">
+        <div class="step"><span class="num">1</span><div><b>Triage each patient.</b>
+          <span class="chip red">RED</span> life-threatening, <span class="chip yellow">YELLOW</span> urgent,
+          <span class="chip green">GREEN</span> can wait.</div></div>
+        <div class="step"><span class="num">2</span><div><b>Act fast.</b> Treat now (uses medicine),
+          stabilize &amp; refer, or observe &amp; reassure. Correct + fast = more points, streaks build your combo.</div></div>
+        <div class="step"><span class="num">3</span><div><b>Settle on-chain.</b> Score 500+ to earn a badge
+          and <b>100 WARD</b> tokens, recorded on Stellar testnet for anyone to verify.</div></div>
+      </div>
+      <button id="btn-start" class="primary">▶&nbsp; Play — 90 second shift</button>
+      <p class="fineprint" style="text-align:center"><span class="live-dot"></span>Live on Stellar testnet ·
+      Contract <code id="contract-id-short">…</code></p>
+    </div>
+
+    <div id="play-screen" class="screen" hidden>
+      <div id="queue"></div>
+      <div id="decision" class="glass" hidden>
+        <p id="decision-title"></p>
+        <p id="decision-sub"></p>
+        <div class="btn-row" id="triage-row">
+          <button data-triage="RED" class="triage red">🔴 RED</button>
+          <button data-triage="YELLOW" class="triage yellow">🟡 YELLOW</button>
+          <button data-triage="GREEN" class="triage green">🟢 GREEN</button>
+        </div>
+        <div class="btn-row" id="action-row" hidden>
+          <button data-action="TREAT" class="action" id="btn-treat">💊 Treat now</button>
+          <button data-action="REFER" class="action">🚑 Stabilize &amp; refer</button>
+          <button data-action="OBSERVE" class="action">👀 Observe &amp; reassure</button>
+        </div>
+        <p id="feedback"></p>
+      </div>
+    </div>
+
+    <div id="end-screen" class="screen" hidden>
+      <h2>Shift complete 🏁</h2>
+      <div id="summary" class="glass"></div>
+      <div id="chain-actions">
+        <label for="player-name">Nurse name for the leaderboard</label>
+        <input id="player-name" type="text" maxlength="24" placeholder="e.g. Nurse Alya">
+        <button id="btn-submit" class="primary">⛓&nbsp; Submit shift on-chain</button>
+        <p id="chain-status"></p>
+        <p class="fineprint">Demo mode creates a Stellar <b>testnet</b> key in your browser and funds it
+        from the testnet friendbot. Testnet only — never use this key on mainnet.</p>
+      </div>
+      <button id="btn-again" style="width:100%">↻&nbsp; Play another shift</button>
+    </div>
+  </section>
+
+  <aside id="side-panel">
+    <section class="card glass">
+      <h2><span class="live-dot"></span>On-chain leaderboard</h2>
+      <p class="fineprint">Read live from the WardChain contract on Stellar testnet — not from this page's memory.</p>
+      <ol id="leaderboard"><li class="muted">Loading…</li></ol>
+      <button id="btn-refresh-board" style="margin-top:10px">↻ Refresh</button>
+    </section>
+    <section class="card glass">
+      <h2>🔗 Verify it yourself</h2>
+      <p>Contract<br><a id="contract-link" href="#" target="_blank" rel="noopener"><code id="contract-id">…</code></a></p>
+      <p>WARD token<br><a id="token-link" href="#" target="_blank" rel="noopener"><code id="token-id">…</code></a></p>
+      <p class="fineprint">Every submitted shift emits an on-chain event. Scores, badges and WARD
+      balances can be checked by anyone — no trust in this web page required.</p>
+    </section>
+    <section class="card glass">
+      <h2>💡 Why payments belong in triage</h2>
+      <p>Millions of small clinics and pharmacies run on delayed payments: clinics wait weeks to be
+      paid, pharmacies hold back stock, patients postpone care they cannot pay for upfront.
+      WardChain explores instant, transparent settlement between clinics, pharmacies and patients
+      on Stellar — so the medicine is on the shelf when the patient arrives.</p>
+    </section>
+  </aside>
+</main>
+
+<button id="mute-btn" title="Toggle sound" aria-label="Toggle sound">🔊</button>
+
+<footer>
+  <p>WardChain · Built for Stellar Hacks: Full Orbit · Testnet demo — no real money, no real patients.</p>
+</footer>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
