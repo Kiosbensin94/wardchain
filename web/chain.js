@@ -81,6 +81,9 @@ async function buildTx(sdk, server, sourceKp, operation) {
 }
 
 async function sendAndWait(server, tx, kp) {
+  if (!tx || typeof tx.sign !== "function" || !kp) {
+    throw new Error("Internal error: transaction was not prepared for signing.");
+  }
   tx.sign(kp);
   const sent = await server.sendTransaction(tx);
   if (sent.status === "ERROR") {
@@ -220,7 +223,7 @@ export async function registerAndSubmit({ name, score, treated, accuracyBps }, o
       sdk.nativeToScVal(accuracyBps, { type: "u32" }),
     ),
   );
-  const res = await sendAndWait(server, kp);
+  const res = await sendAndWait(server, tx, kp);
   hashes.submit = res.hash;
   const record = res.returnValue ? sdk.scValToNative(res.returnValue) : null;
   return { publicKey: kp.publicKey(), hashes, record };
