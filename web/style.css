@@ -145,9 +145,9 @@ button.primary:hover { box-shadow: 0 16px 34px rgba(255,183,3,.5); }
 .patient .who { font-weight: 900; font-size: 1.02rem; }
 .patient .symptoms { color: var(--muted); font-size: .9rem; margin: 2px 0 8px; }
 .patience { height: 9px; background: rgba(0,0,0,.4); border-radius: 99px; overflow: hidden; }
-.patience > div { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--green), var(--cyan)); }
-.patience.mid > div { background: linear-gradient(90deg, var(--yellow), #ffb703); }
-.patience.low > div { background: linear-gradient(90deg, var(--red), #ff7a93); }
+.patience-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--green), var(--cyan)); transition: width .2s linear; }
+.patience.mid .patience-fill { background: linear-gradient(90deg, var(--yellow), #ffb703); }
+.patience.low .patience-fill { background: linear-gradient(90deg, var(--red), #ff7a93); }
 
 #decision { margin-top: 14px; padding: 16px; }
 #decision-title { font-weight: 900; margin: 0 0 4px; }

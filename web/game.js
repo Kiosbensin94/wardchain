@@ -134,7 +134,7 @@ function newShift() {
     timeLeft: SHIFT_SECONDS, score: 0, treated: 0, decisions: 0, correct: 0, lost: 0,
     combo: 0, meds: MEDS_START, restockIn: RESTOCK_MS,
     patients: [], deck: shuffled(SCENARIOS), deckIdx: 0,
-    selectedId: null, nextId: 1, spawnIn: 0,
+    selectedId: null, nextId: 1, spawnIn: 0, ended: false,
   };
 }
 
@@ -178,10 +178,16 @@ function renderQueue() {
 
 function refreshPatienceBars() {
   for (const p of state.patients) {
+    const ratio = p.patience / PATIENCE_MS;
     const el = els.queue.querySelector(`[data-pid="${p.id}"] .patience-fill`);
-    if (el) el.style.width = `${Math.max(0, (p.patience / PATIENCE_MS) * 100)}%`;
+    if (el) el.style.width = `${Math.max(0, ratio * 100)}%`;
+    const bar = els.queue.querySelector(`[data-pid="${p.id}"] .patience`);
+    if (bar) {
+      bar.classList.toggle("low", ratio < 0.3);
+      bar.classList.toggle("mid", ratio >= 0.3 && ratio < 0.6);
+    }
     const card = els.queue.querySelector(`[data-pid="${p.id}"]`);
-    if (card) card.classList.toggle("critical", p.patience / PATIENCE_MS < 0.3);
+    if (card) card.classList.toggle("critical", ratio < 0.3);
   }
 }
 
@@ -252,6 +258,7 @@ function selectPatient(id) {
   feedback("Step 1: triage — how urgent is this patient?", true);
   els.feedback.className = "";
   renderQueue();
+  els.decision.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function patientEl(id) {
@@ -332,6 +339,7 @@ function onAction(choice) {
 }
 
 function tick(dtMs) {
+  if (state.ended) return;
   state.timeLeft -= dtMs / 1000;
   if (state.timeLeft <= 0) { endShift(); return; }
 
@@ -346,7 +354,10 @@ function tick(dtMs) {
     state.restockIn = RESTOCK_MS;
     if (state.meds < MEDS_MAX) {
       state.meds++;
-      feedback("🚚 Pharmacy restock arrived — instant settlement keeps the shelf stocked.", true);
+      // Don't overwrite an open triage/action prompt mid-decision.
+      if (state.selectedId === null) {
+        feedback("🚚 Pharmacy restock arrived — instant settlement keeps the shelf stocked.", true);
+      }
     }
   }
 
@@ -374,7 +385,7 @@ function loop(ts) {
   const dt = Math.min(100, ts - lastTs);
   lastTs = ts;
   tick(dt);
-  if (state) rafId = requestAnimationFrame(loop);
+  if (state && !state.ended) rafId = requestAnimationFrame(loop);
 }
 
 function startShift() {
@@ -398,7 +409,11 @@ function accuracyBps() {
 }
 
 function endShift() {
+  if (state.ended) return;
+  state.ended = true;
+  state.timeLeft = 0;
   cancelAnimationFrame(rafId);
+  renderHud();
   const finalScore = state.score;
   const badge = finalScore >= 500;
   els.play.hidden = true;
@@ -413,25 +428,34 @@ function endShift() {
     </table>`;
   els.chainStatus.textContent = "";
   $("btn-submit").disabled = false;
+  const savedName = localStorage.getItem("wardchain-nurse-name");
+  if (savedName && !els.name.value) els.name.value = savedName;
   sfx.end();
-  state = { ...state, score: finalScore };
 }
 
 async function submitOnChain() {
   const btn = $("btn-submit");
-  btn.disabled = true;
   const setStatus = (html) => { els.chainStatus.innerHTML = html; };
+  const nurseName = els.name.value.trim();
+  if (!nurseName) {
+    setStatus("✏ Please enter a nurse name first — it is set on the leaderboard at your first submit.");
+    els.name.focus();
+    return;
+  }
+  btn.disabled = true;
   try {
     const { publicKey, hashes, record } = await registerAndSubmit(
-      { name: els.name.value.trim(), score: state.score, treated: state.treated, accuracyBps: accuracyBps() },
+      { name: nurseName, score: state.score, treated: state.treated, accuracyBps: accuracyBps() },
       (msg) => setStatus(msg),
     );
+    localStorage.setItem("wardchain-nurse-name", nurseName);
     const links = Object.entries(hashes)
       .map(([k, h]) => `<a href="${CONFIG.explorerTx(h)}" target="_blank" rel="noopener">${k} tx</a>`)
       .join(" · ");
     const badges = record ? Number(record.badges) : "?";
     const best = record ? Number(record.best_score) : "?";
-    setStatus(`✅ Shift settled on-chain for <code>${publicKey.slice(0, 8)}…</code> — best score ${best}, badges ${badges}. ${links}`);
+    const shownName = record ? escapeHtml(record.name) : escapeHtml(nurseName);
+    setStatus(`✅ Shift settled on-chain for <b>${shownName}</b> (<code>${publicKey.slice(0, 8)}…</code>) — best score ${best}, badges ${badges}. ${links}`);
     sfx.great();
     await loadLeaderboard();
   } catch (err) {

@@ -4,6 +4,12 @@
 // from the friendbot, and signs contract calls locally. This is testnet
 // only and the key must never be used on mainnet. Judges can verify every
 // result independently from the contract ID and transaction hashes.
+//
+// The Stellar SDK is loaded lazily on first use, so the game itself stays
+// playable even if the SDK script cannot be fetched; only the on-chain
+// features (leaderboard, submit) report the problem.
+
+import { CONFIG } from "./config.js";
 
 // Load the Stellar SDK from the vendored local copy first (no CDN
 // dependency, works on any static host); fall back to esm.sh if the
@@ -23,29 +29,24 @@ async function loadSdk() {
     return import("https://esm.sh/@stellar/stellar-sdk@17.5.0");
   }
 }
-const {
-  Keypair,
-  Contract,
-  TransactionBuilder,
-  BASE_FEE,
-  rpc,
-  nativeToScVal,
-  scValToNative,
-  Address,
-  Asset,
-  Operation,
-} = await loadSdk();
 
-import { CONFIG } from "./config.js";
+let sdkPromise = null;
+function getSdk() {
+  if (!sdkPromise) {
+    sdkPromise = loadSdk().catch(() => {
+      sdkPromise = null;
+      throw new Error("Stellar SDK could not be loaded — check your connection and retry.");
+    });
+  }
+  return sdkPromise;
+}
 
-const server = new rpc.Server(CONFIG.rpcUrl);
-const contract = new Contract(CONFIG.contractId);
 const LS_KEY = "wardchain-testnet-demo-key";
 
-export function getDemoKeypair() {
+export function getDemoKeypair(sdk) {
   const saved = localStorage.getItem(LS_KEY);
-  if (saved) return Keypair.fromSecret(saved);
-  const kp = Keypair.random();
+  if (saved) return sdk.Keypair.fromSecret(saved);
+  const kp = sdk.Keypair.random();
   localStorage.setItem(LS_KEY, kp.secret());
   return kp;
 }
@@ -67,10 +68,10 @@ export async function ensureFunded(kp, onStatus = () => {}) {
   throw new Error("Account funding is taking long — please retry.");
 }
 
-async function buildTx(sourceKp, operation) {
+async function buildTx(sdk, server, sourceKp, operation) {
   const account = await server.getAccount(sourceKp.publicKey());
-  const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+  const tx = new sdk.TransactionBuilder(account, {
+    fee: sdk.BASE_FEE,
     networkPassphrase: CONFIG.networkPassphrase,
   })
     .addOperation(operation)
@@ -79,7 +80,7 @@ async function buildTx(sourceKp, operation) {
   return server.prepareTransaction(tx);
 }
 
-async function sendAndWait(tx, kp) {
+async function sendAndWait(server, tx, kp) {
   tx.sign(kp);
   const sent = await server.sendTransaction(tx);
   if (sent.status === "ERROR") {
@@ -98,19 +99,22 @@ async function sendAndWait(tx, kp) {
 
 /** Read-only leaderboard via simulation — no signature needed. */
 export async function fetchLeaderboard(limit = 10) {
+  const sdk = await getSdk();
+  const server = new sdk.rpc.Server(CONFIG.rpcUrl);
+  const contract = new sdk.Contract(CONFIG.contractId);
   const source = await server.getAccount(CONFIG.readSource);
-  const tx = new TransactionBuilder(source, {
-    fee: BASE_FEE,
+  const tx = new sdk.TransactionBuilder(source, {
+    fee: sdk.BASE_FEE,
     networkPassphrase: CONFIG.networkPassphrase,
   })
-    .addOperation(contract.call("get_top", nativeToScVal(limit, { type: "u32" })))
+    .addOperation(contract.call("get_top", sdk.nativeToScVal(limit, { type: "u32" })))
     .setTimeout(60)
     .build();
   const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
+  if (sdk.rpc.Api.isSimulationError(sim)) {
     throw new Error(`Leaderboard read failed: ${sim.error}`);
   }
-  const entries = scValToNative(sim.result.retval);
+  const entries = sdk.scValToNative(sim.result.retval);
   return entries.map((e) => ({
     player: e.player,
     name: e.name,
@@ -121,33 +125,47 @@ export async function fetchLeaderboard(limit = 10) {
 }
 
 export async function fetchPlayer(publicKey) {
+  const sdk = await getSdk();
+  const server = new sdk.rpc.Server(CONFIG.rpcUrl);
+  const contract = new sdk.Contract(CONFIG.contractId);
   const source = await server.getAccount(CONFIG.readSource);
-  const tx = new TransactionBuilder(source, {
-    fee: BASE_FEE,
+  const tx = new sdk.TransactionBuilder(source, {
+    fee: sdk.BASE_FEE,
     networkPassphrase: CONFIG.networkPassphrase,
   })
-    .addOperation(contract.call("get_player", new Address(publicKey).toScVal()))
+    .addOperation(contract.call("get_player", new sdk.Address(publicKey).toScVal()))
     .setTimeout(60)
     .build();
   const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) return null;
-  const value = scValToNative(sim.result.retval);
+  if (sdk.rpc.Api.isSimulationError(sim)) return null;
+  const value = sdk.scValToNative(sim.result.retval);
   return value ?? null;
 }
 
+/** Horizon is the authoritative source for account balances/trustlines. */
+async function hasWardTrustline(publicKey) {
+  try {
+    const res = await fetch(`${CONFIG.horizonUrl}/accounts/${publicKey}`);
+    if (!res.ok) return false;
+    const body = await res.json();
+    return (body.balances ?? []).some(
+      (b) => b.asset_code === "WARD" && b.asset_issuer === CONFIG.wardIssuer,
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The contract mints WARD badge rewards, which requires a trustline. */
-async function ensureWardTrustline(kp, onStatus) {
-  const account = await server.getAccount(kp.publicKey());
-  const has = account.balances?.some(
-    (b) => b.asset_code === "WARD" && b.asset_issuer === CONFIG.wardIssuer,
-  );
-  if (has) return null;
+async function ensureWardTrustline(sdk, server, kp, onStatus) {
+  if (await hasWardTrustline(kp.publicKey())) return null;
   onStatus("Adding a WARD trustline so badge rewards can reach you…");
-  const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+  const account = await server.getAccount(kp.publicKey());
+  const tx = new sdk.TransactionBuilder(account, {
+    fee: sdk.BASE_FEE,
     networkPassphrase: CONFIG.networkPassphrase,
   })
-    .addOperation(Operation.changeTrust({ asset: new Asset("WARD", CONFIG.wardIssuer) }))
+    .addOperation(sdk.Operation.changeTrust({ asset: new sdk.Asset("WARD", CONFIG.wardIssuer) }))
     .setTimeout(120)
     .build();
   tx.sign(kp);
@@ -163,40 +181,47 @@ async function ensureWardTrustline(kp, onStatus) {
 
 /** Register (once) then submit a shift. Returns tx hashes for each step. */
 export async function registerAndSubmit({ name, score, treated, accuracyBps }, onStatus = () => {}) {
-  const kp = getDemoKeypair();
+  const sdk = await getSdk();
+  const server = new sdk.rpc.Server(CONFIG.rpcUrl);
+  const contract = new sdk.Contract(CONFIG.contractId);
+  const kp = getDemoKeypair(sdk);
   await ensureFunded(kp, onStatus);
   const hashes = {};
-  const trustHash = await ensureWardTrustline(kp, onStatus);
+  const trustHash = await ensureWardTrustline(sdk, server, kp, onStatus);
   if (trustHash) hashes.trustline = trustHash;
 
   const existing = await fetchPlayer(kp.publicKey());
   if (!existing) {
     onStatus("Registering your nurse on-chain…");
     const tx = await buildTx(
+      sdk,
+      server,
       kp,
       contract.call(
         "register_player",
-        new Address(kp.publicKey()).toScVal(),
-        nativeToScVal(name || "Demo Nurse", { type: "string" }),
+        new sdk.Address(kp.publicKey()).toScVal(),
+        sdk.nativeToScVal(name || "Demo Nurse", { type: "string" }),
       ),
     );
-    const res = await sendAndWait(tx, kp);
+    const res = await sendAndWait(server, tx, kp);
     hashes.register = res.hash;
   }
 
   onStatus("Submitting your shift to the contract…");
   const tx = await buildTx(
+    sdk,
+    server,
     kp,
     contract.call(
       "submit_shift",
-      new Address(kp.publicKey()).toScVal(),
-      nativeToScVal(score, { type: "u32" }),
-      nativeToScVal(treated, { type: "u32" }),
-      nativeToScVal(accuracyBps, { type: "u32" }),
+      new sdk.Address(kp.publicKey()).toScVal(),
+      sdk.nativeToScVal(score, { type: "u32" }),
+      sdk.nativeToScVal(treated, { type: "u32" }),
+      sdk.nativeToScVal(accuracyBps, { type: "u32" }),
     ),
   );
-  const res = await sendAndWait(tx, kp);
+  const res = await sendAndWait(server, kp);
   hashes.submit = res.hash;
-  const record = res.returnValue ? scValToNative(res.returnValue) : null;
+  const record = res.returnValue ? sdk.scValToNative(res.returnValue) : null;
   return { publicKey: kp.publicKey(), hashes, record };
 }
