@@ -1,7 +1,13 @@
 #![cfg(test)]
 
 use super::*;
-use soroban_sdk::{testutils::Address as _, token, Address, Env, String};
+use soroban_sdk::{
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _,
+    },
+    token, Address, Env, String,
+};
 
 fn setup() -> (Env, WardChainClient<'static>, Address) {
     let env = Env::default();
@@ -117,4 +123,64 @@ fn invalid_accuracy_rejected() {
     client.register_player(&nurse, &String::from_str(&env, "Nurse Dedi"));
     let res = client.try_submit_shift(&nurse, &100, &1, &10_001);
     assert_eq!(res, Err(Ok(Error::InvalidAccuracy)));
+}
+
+#[test]
+fn impossible_score_rejected() {
+    let (env, client, _admin) = setup();
+    let nurse = Address::generate(&env);
+    client.register_player(&nurse, &String::from_str(&env, "Nurse Eka"));
+
+    // 451 points from 1 treated patient exceeds the game's 450 max.
+    let res = client.try_submit_shift(&nurse, &451, &1, &9000);
+    assert_eq!(res, Err(Ok(Error::InvalidScore)));
+
+    // Points without any treated patient are impossible.
+    let res = client.try_submit_shift(&nurse, &100, &0, &9000);
+    assert_eq!(res, Err(Ok(Error::InvalidScore)));
+
+    // More treated patients than a 90-second shift can spawn.
+    let res = client.try_submit_shift(&nurse, &100, &65, &9000);
+    assert_eq!(res, Err(Ok(Error::InvalidScore)));
+
+    // The exact cap is legitimate gameplay.
+    let data = client.submit_shift(&nurse, &450, &1, &10_000);
+    assert_eq!(data.best_score, 450);
+}
+
+#[test]
+fn invalid_name_rejected() {
+    let (env, client, _admin) = setup();
+    let nurse = Address::generate(&env);
+
+    let res = client.try_register_player(&nurse, &String::from_str(&env, ""));
+    assert_eq!(res, Err(Ok(Error::InvalidName)));
+
+    let long_name = String::from_str(
+        &env,
+        "Nurse With A Name That Is Far Too Long For A Leaderboard Entry!!!",
+    );
+    let res = client.try_register_player(&nurse, &long_name);
+    assert_eq!(res, Err(Ok(Error::InvalidName)));
+
+    client.register_player(&nurse, &String::from_str(&env, "Nurse Fajar"));
+    assert_eq!(client.get_player_count(), 1);
+}
+
+#[test]
+fn writes_bump_player_and_instance_ttl() {
+    let (env, client, _admin) = setup();
+    let nurse = Address::generate(&env);
+    client.register_player(&nurse, &String::from_str(&env, "Nurse Gita"));
+    client.submit_shift(&nurse, &300, &5, &8000);
+
+    let (player_ttl, instance_ttl) = env.as_contract(&client.address, || {
+        let key = DataKey::Player(nurse.clone());
+        (
+            env.storage().persistent().get_ttl(&key),
+            env.storage().instance().get_ttl(),
+        )
+    });
+    assert!(player_ttl > 500_000, "player TTL was {player_ttl}");
+    assert!(instance_ttl > 500_000, "instance TTL was {instance_ttl}");
 }

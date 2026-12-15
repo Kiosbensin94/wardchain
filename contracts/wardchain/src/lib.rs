@@ -19,6 +19,14 @@ pub const BADGE_THRESHOLD: u32 = 500;
 pub const WARD_PER_BADGE: i128 = 100 * 10_000_000;
 /// Hard cap for leaderboard reads so calls stay cheap.
 pub const MAX_TOP: u32 = 50;
+/// Highest score one correctly treated patient can add in the game:
+/// base 150 (100 + up to 50 patience bonus) times the max combo of 3.
+/// A shift score above treated * 450 cannot come from real gameplay.
+pub const MAX_SCORE_PER_TREATED: u32 = 450;
+/// Sanity cap on patients treated in one 90-second shift.
+pub const MAX_TREATED_PER_SHIFT: u32 = 64;
+/// Leaderboard display names are short nurse names, not essays.
+pub const MAX_NAME_LEN: u32 = 64;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -29,6 +37,8 @@ pub enum Error {
     InvalidAccuracy = 3,
     NotInitialized = 4,
     AlreadyInitialized = 5,
+    InvalidScore = 6,
+    InvalidName = 7,
 }
 
 #[contracttype]
@@ -106,6 +116,9 @@ impl WardChain {
     /// Register a player once, with a display name for the leaderboard.
     pub fn register_player(env: Env, player: Address, name: String) -> Result<(), Error> {
         player.require_auth();
+        if name.is_empty() || name.len() > MAX_NAME_LEN {
+            return Err(Error::InvalidName);
+        }
         let key = DataKey::Player(player.clone());
         if env.storage().persistent().has(&key) {
             return Err(Error::AlreadyRegistered);
@@ -126,7 +139,7 @@ impl WardChain {
             .unwrap_or(Vec::new(&env));
         players.push_back(player);
         env.storage().instance().set(&DataKey::Players, &players);
-        bump_ttl(&env);
+        bump_ttl(&env, &key);
         Ok(())
     }
 
@@ -143,6 +156,10 @@ impl WardChain {
         player.require_auth();
         if accuracy_bps > 10_000 {
             return Err(Error::InvalidAccuracy);
+        }
+        if treated > MAX_TREATED_PER_SHIFT || score > treated.saturating_mul(MAX_SCORE_PER_TREATED)
+        {
+            return Err(Error::InvalidScore);
         }
         let key = DataKey::Player(player.clone());
         let mut data: PlayerData = env
@@ -165,7 +182,7 @@ impl WardChain {
         }
 
         env.storage().persistent().set(&key, &data);
-        bump_ttl(&env);
+        bump_ttl(&env, &key);
 
         ShiftSubmitted {
             player,
@@ -262,11 +279,20 @@ fn mint_ward(env: &Env, player: &Address) {
     }
 }
 
-fn bump_ttl(env: &Env) {
-    // Keep instance + player entries alive for ~30 days of ledgers.
-    let threshold = 100_000;
+fn bump_ttl(env: &Env, player_key: &DataKey) {
+    // Keep the contract instance and the acting player's entry alive for
+    // ~30 days of ledgers (518,400 ledgers at ~5s each) from every write,
+    // so leaderboard data cannot archive mid-judging while the game is
+    // being played. Both entries must be extended: bumping only the
+    // instance leaves per-player records to expire on their own.
+    // threshold == extend_to so every write resets the full window
+    // instead of waiting until the entry is nearly expired.
+    let threshold = 518_400;
     let extend_to = 518_400;
     env.storage().instance().extend_ttl(threshold, extend_to);
+    env.storage()
+        .persistent()
+        .extend_ttl(player_key, threshold, extend_to);
 }
 
 #[cfg(test)]
