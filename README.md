@@ -60,18 +60,18 @@ server, not by hand.
 
 ### Live testnet deployment
 
-- **WardChain contract:** `CACNWXLVW7LFXHC5NS5BYU7A5X3G5DWRVBQCB2QZEOQL6K3IQXRZHF3L`
-  [View on stellar.expert](https://stellar.expert/explorer/testnet/contract/CACNWXLVW7LFXHC5NS5BYU7A5X3G5DWRVBQCB2QZEOQL6K3IQXRZHF3L)
-- **WARD token (SAC):** `CAUMI5RZOSIZ4RJ77XOIH7BJMPIMMJ7FCLXDO23GPFWP5UKGGWIIARZZ`
-  [View on stellar.expert](https://stellar.expert/explorer/testnet/contract/CAUMI5RZOSIZ4RJ77XOIH7BJMPIMMJ7FCLXDO23GPFWP5UKGGWIIARZZ)
-- **Deploy transaction:** `e741017ccb4e988e0eec6381dfa90129b65590b9a4073fd7c720e1220618df20`
-- **Example shift submissions:** `787f1d398f89de74af8b36cc50ec2706a9abe4a8746eec16b153f7ccaf5f4dd5`, `39dc313bceeacbf4d710f7ead3d8bb5739e646eaf546a4d1de0ce375004e21fe`
+- **WardChain contract:** `CB23GA7XXJMKUWD2MJYX4RL5HASUJNYBPFZD4ATJITIVWTP5BLHAV4PQ`
+  [View on stellar.expert](https://stellar.expert/explorer/testnet/contract/CB23GA7XXJMKUWD2MJYX4RL5HASUJNYBPFZD4ATJITIVWTP5BLHAV4PQ)
+- **WARD token (SAC):** `CAJ5QVU24GWZM54NP5VVWM6BW6YHET6XSNJW7RFZWIGR267HIY4BHPFX`
+  [View on stellar.expert](https://stellar.expert/explorer/testnet/contract/CAJ5QVU24GWZM54NP5VVWM6BW6YHET6XSNJW7RFZWIGR267HIY4BHPFX)
+- **Deploy transaction:** `5bf4a8ceac394dd05f2991b10ef3837baa7d3a848495adb5e9b96361c062fb7e`
+- **Example shift submissions:** `abf3b4af6cc1c57b68276b3ae568da311eab67e0fc8141537b5caa761546e301`, `f16b1d1579cb92dc71775c8759a6c6ee84c30c9b0b2b531ee6b87177e820188d`
 
 ### Verify it yourself (no trust in this README)
 
 ```bash
 stellar contract invoke \
-  --id CACNWXLVW7LFXHC5NS5BYU7A5X3G5DWRVBQCB2QZEOQL6K3IQXRZHF3L \
+  --id CB23GA7XXJMKUWD2MJYX4RL5HASUJNYBPFZD4ATJITIVWTP5BLHAV4PQ \
   --network testnet \
   --source-account YOUR_FUNDED_TESTNET_ACCOUNT \
   -- get_top --limit 10
